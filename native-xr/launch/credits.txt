@@ -1,0 +1,5 @@
+The Blue Marble data is courtesy of Reto Stöckli (NASA/GSFC).
+NASA Scientific Visualization Studio, visualization by Eric Sokolowsky.
+https://science.nasa.gov/svs/blue-marble-a-seamless-image-mosaic-of-the-earth-wms/
+https://assets.science.nasa.gov/content/dam/science/cds/svs/a000000/a002900/a002915/bluemarble-2048.png
+Source texture uses satellite imagery. Atmospheric, cloud and lighting effects are fictional.

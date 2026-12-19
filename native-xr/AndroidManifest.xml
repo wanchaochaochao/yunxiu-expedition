@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.yunxiu.vulkan" android:versionCode="46" android:versionName="0.10.24-expedition">
+    <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="35" />
+    <uses-feature android:name="android.hardware.vulkan.version" android:version="0x00401000" android:required="true" />
+    <uses-feature android:name="android.hardware.vr.headtracking" android:version="1" android:required="true" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
+    <!-- Mirror the runtime discovery declarations from Khronos's Android loader AAR.
+         aapt2 alone does not merge library manifests. -->
+    <uses-permission android:name="org.khronos.openxr.permission.OPENXR" />
+    <uses-permission android:name="org.khronos.openxr.permission.OPENXR_SYSTEM" />
+    <uses-permission android:name="com.picovr.permission.EYE_TRACKING" />
+    <uses-permission android:name="com.picovr.permission.HAND_TRACKING" />
+    <queries>
+        <provider android:authorities="org.khronos.openxr.runtime_broker;org.khronos.openxr.system_runtime_broker" />
+        <intent><action android:name="org.khronos.openxr.OpenXRRuntimeService" /></intent>
+        <intent><action android:name="org.khronos.openxr.OpenXRApiLayerService" /></intent>
+    </queries>
+
+    <application android:icon="@drawable/expedition" android:label="云岫剑宗 · 星海远征" android:hasCode="false"
+        android:allowBackup="false" android:debuggable="true" android:extractNativeLibs="false"
+        android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <meta-data android:name="picovr.software.eye_tracking" android:value="1" />
+        <meta-data android:name="pvr.app.type" android:value="vr" />
+        <activity android:name="android.app.NativeActivity" android:exported="true"
+            android:screenOrientation="landscape" android:launchMode="singleTask"
+            android:resizeableActivity="false"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|screenLayout|smallestScreenSize|uiMode|density|navigation">
+            <meta-data android:name="android.app.lib_name" android:value="yunxiu_vk" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="org.khronos.openxr.intent.category.IMMERSIVE_HMD" />
+                <category android:name="com.picovr.intent.category.VR" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

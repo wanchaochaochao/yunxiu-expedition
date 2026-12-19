@@ -1,0 +1,62 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "grove_defs.glsl"
+
+// One workgroup per StereoCover::Face per eye. The face is the original
+// oriented triangle ABC, or two adjacent triangles ABC + ACD. Never replace
+// their projection by its bounding rectangle or convex hull.
+layout(local_size_x=64) in;
+
+float turn(vec2 a,vec2 b,vec2 c) {
+    vec2 d=b-a,e=c-a;
+    return d.x*e.y-d.y*e.x;
+}
+
+// A cell is covered iff its worst corner is inside every oriented edge.
+// Shrink the occluder by an extra .32 cells (~4.4 px at 3552 high) for
+// density-map footprints, subpixel rounding and the packed transform.
+vec3 edgePlane(vec2 a,vec2 b,float side) {
+    vec2 n=side*vec2(a.y-b.y,b.x-a.x);
+    return vec3(n,-dot(n,a)-.82*(abs(n.x)+abs(n.y)));
+}
+
+void main(){
+    uint eye=gl_WorkGroupID.y, f=gl_WorkGroupID.x;
+    if(f>=pc.faceCount || eye>=2u)return;
+    uint i=4u*f;
+    uint flags=floatBitsToUint(faces[i].z);
+    bool quad=(flags&2u)!=0u;
+    vec4 ab=faces[i+1u],bc=faces[i+2u],cd=faces[i+3u];
+    mat4 m=cfg.clip[eye];
+    vec4 a=m*vec4(ab.xyz,1.);
+    vec4 b=m*vec4(ab.w,bc.xy,1.);
+    vec4 c=m*vec4(bc.zw,cd.x,1.);
+    vec4 d=m*vec4(cd.yzw,1.); // D=C for a triangle
+    vec4 w=vec4(a.w,b.w,c.w,d.w);
+    if(!all(greaterThan(w,vec4(.12))))return; // no near-plane clipping
+    vec2 p=128.*(1.+a.xy/a.w),q=128.*(1.+b.xy/b.w);
+    vec2 r=128.*(1.+c.xy/c.w),s=128.*(1.+d.xy/d.w);
+    vec2 low=min(min(p,q),min(r,s)), high=max(max(p,q),max(r,s));
+    // Skip numerically ill-conditioned near-eye projections.
+    if(any(greaterThan(max(abs(low),abs(high)),vec2(8192.))))return;
+    vec2 start=ceil(max(low,vec2(0.)));
+    vec2 stop=floor(min(high,vec2(256.)));
+    if(any(lessThanEqual(stop,start)))return;
+    float area=turn(p,q,r);
+    // Positive-height Vulkan viewport: CCW front faces have negative area.
+    if(abs(area)<1.e-4 || (area>0. && (flags&1u)==0u))return;
+    float side=sign(area);
+    if(quad && min(min(side*turn(q,r,s),side*turn(r,s,p)),side*turn(s,p,q))<=1.e-4)return;
+    vec3 e0=edgePlane(p,q,side),e1=edgePlane(q,r,side);
+    vec3 e2=edgePlane(r,quad?s:p,side),e3=quad?edgePlane(s,p,side):vec3(0.,0.,1.);
+    // Clip W is positive forward distance. Use the farthest vertex, an
+    // upper bound throughout both triangles, including sloping surfaces.
+    uint farW=floatBitsToUint(max(max(w.x,w.y),max(w.z,w.w))+.01);
+    uvec2 size=uvec2(stop-start);
+    for(uint j=gl_LocalInvocationIndex;j<size.x*size.y;j+=64u){
+        uvec2 t=uvec2(start)+uvec2(j%size.x,j/size.x);
+        vec3 v=vec3(vec2(t)+.5,1.);
+        if(min(min(dot(e0,v),dot(e1,v)),min(dot(e2,v),dot(e3,v)))>0.)
+            atomicMin(z[eye*87381u+t.y*256u+t.x],farW);
+    }
+}

@@ -1,0 +1,67 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "grove_defs.glsl"
+#include "grove_bounds.glsl"
+layout(local_size_x=64) in;
+#include "grove_stream.glsl"
+layout(std430,binding=9) buffer Lods {uint previous[];};
+
+// The frontier is bounded by the number of nodes. Each tree edge is
+// traversed once; a history rejection transfers ownership to the retry list.
+void appendNodes(uint stage,uint offset,uint first,uint n){
+    uint start=atomicAdd(dispatch[stage].w,n);
+    if((start+63u)/64u != (start+n+63u)/64u)
+        atomicMax(dispatch[stage].x,(start+n+63u)/64u);
+    for(uint j=0u;j<n;++j)queue[offset+start+j]=first+j;
+}
+uint detailLevel(uint id){
+    Object o=parts[id];
+    float r=o.sphere.w,d=distance(o.sphere.xyz,cfg.eyeFocal.xyz);
+    float px=r*cfg.eyeFocal.w/max(.1,d-.45*r);
+    // pack_map.solid_lods uses these normalized meshoptimizer error
+    // ceilings. YVR1 has no measured residuals. Project the ceilings using
+    // sphere diameter, shared stereo focal length and the map's near guard.
+    // Keep adjacent leaves from one object on the same surface (no cracks).
+    float diameter=2.*px;
+    vec3 errorPx=diameter*vec3(.003,.012,.035);
+    float quality=max(cfg.info.x,clamp((40.-d+r)/35.,0.,1.));
+    vec3 budget=vec3(1.80,2.88,3.15)/max(quality,.001);
+    uint old=previous[id];
+    // Schmitt thresholds on projected error. Full quality never turns
+    // hysteresis into a coarsening transition.
+    if(old<4u)budget*=mix(vec3(1.11),vec3(.89),lessThanEqual(uvec3(old),uvec3(0,1,2)));
+    bvec3 fits=lessThanEqual(errorPx,budget);
+    uint l=(!fits.x?0u:!fits.y?1u:!fits.z?2u:3u);
+    if(l==3u && o.draw.z!=0u && px>22.)l=2u;
+    if(cfg.info.x<0.)return 0u;
+    previous[id]=l;
+    return px<.55?4u:l;
+}
+void main(){
+    uint stage=pc.level+32u*pc.phase;
+    uint i=gl_GlobalInvocationID.x;
+    if(i>=dispatch[stage].w)return;
+    uint capacity=uint(nodes.length());
+    uint src=(pc.phase==1u && pc.level==0u)?2u:(pc.level&1u);
+    uint id=(stage==0u)?pc.root:queue[capacity*src+i];
+    Node v=nodes[id];
+    if(groveOutside(v.center,v.radius))return;
+    uint options=uint(cfg.info.y);
+    if((options&1u)!=0u){
+        if((options&2u)!=0u && pc.phase==0u && groveHidden(v.center,v.radius,true)){
+            appendNodes(32u,2u*capacity,id,1u);
+            return;
+        }
+        if(groveHidden(v.center,v.radius,false)){atomicAdd(rejected,1u);return;}
+        if(stage==32u)atomicAdd(recovered,1u);
+    }
+    uint dst=capacity*(1u-(pc.level&1u));
+    if(v.kind==0u)appendNodes(stage+1u,dst,v.data.x,v.data.y);
+    else if(v.kind==1u){
+        uint l=detailLevel(v.owner);
+        if(l<4u)appendNodes(stage+1u,dst,v.data[l],1u);
+    }else{
+        atomicOr(mask[id>>5u],1u<<(id&31u));
+        atomicAdd(emitted,1u);
+    }
+}

@@ -1,0 +1,74 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "grove_defs.glsl"
+// Consecutive visible leaves share a draw. No gaps are filled, and no
+// indices are copied. One invocation per 32 bits skips empty pages cheaply.
+layout(local_size_x=64) in;
+#include "grove_stream.glsl"
+struct Instance {uvec4 rows[7];};
+layout(std430,binding=11) buffer InstanceStream {Instance instances[];};
+layout(std430,binding=12) readonly buffer Packets {uvec4 packet[];};
+#ifdef YX_TILE_STREAM
+void writeStream(uint slot,uint owner,uint id){
+    instances[slot].rows[0]=instances[owner].rows[0];
+    instances[slot].rows[1]=instances[owner].rows[1];
+    instances[slot].rows[2]=instances[owner].rows[2];
+    instances[slot].rows[3].x=id;
+}
+#endif
+bool visible(uint k){return (mask[k>>5u]&(1u<<(k&31u)))!=0u;}
+void main(){
+    uint word=gl_GlobalInvocationID.x;
+    if(pc.level!=0u){
+        if(word>=pc.level)return;
+        uvec4 g=packet[word];
+        uint copies=counts[g.w];
+        if(copies>0u){
+            Node v=nodes[g.y];
+            uvec4 b=parts[v.owner].draw;
+            uint pos=b.y+atomicAdd(counts[b.x],1u);
+            commands[pos]=DrawCommand(g.x,copies,v.data.x,v.data.z,
+                                     pc.phase==1u?uint(nodes.length())+g.z:g.z);
+        }
+        return;
+    }
+    if(word>=mask.length())return;
+    uint bits=mask[word];
+    while(bits!=0u){
+        uint bit=uint(findLSB(bits));
+        bits&=bits-1u;
+        uint id=word*32u+bit;
+        Node v=nodes[id];
+        if(id>0u && visible(id-1u) && nodes[id-1u].owner==v.owner)continue;
+        uint end=id+1u;
+        while(end<uint(nodes.length()) && visible(end) && nodes[end].owner==v.owner)++end;
+        // Per-object leaf IDs are consecutive, and only the active LOD
+        // was visited. All but its last leaf contain exactly 256 triangles.
+        uint count=nodes[end-1u].data.x+nodes[end-1u].data.y-v.data.x;
+        atomicAdd(triangles,count/3u);
+        if(v.data.w!=0u){
+            uvec4 g=packet[v.data.w-1u];
+            if(count==g.x){
+                uint slot=g.z+atomicAdd(counts[g.w],1u);
+#ifdef YX_TILE_STREAM
+                if(pc.phase==2u)writeStream(slot,v.owner,id);
+                else
+#endif
+                if(pc.phase==1u)instances[slot].rows[0].x=id;
+                else instances[slot]=instances[v.owner];
+                continue;
+            }
+        }
+        uvec4 b=parts[v.owner].draw;
+        uint pos=b.y+atomicAdd(counts[b.x],1u);
+#ifdef YX_TILE_STREAM
+        if(pc.phase==2u){
+            uint slot=uint(instances.length())-uint(commands.length())+pos;
+            writeStream(slot,v.owner,id);
+            commands[pos]=DrawCommand(count,1u,v.data.x,v.data.z,slot);
+            continue;
+        }
+#endif
+        commands[pos]=DrawCommand(count,1u,v.data.x,v.data.z,pc.phase==1u?id:v.owner);
+    }
+}

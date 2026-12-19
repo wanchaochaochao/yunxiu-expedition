@@ -1,0 +1,17 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "grove_defs.glsl"
+
+// Each eye has a contiguous 256^2 + 128^2 + ... + 1 = 87381 words.
+// W increases with distance. A clear child (FLT_MAX) must invalidate
+// its entire parent. The host inserts a compute barrier between levels.
+layout(local_size_x=8,local_size_y=8) in;
+void main(){
+    uvec3 t=gl_GlobalInvocationID;
+    uint n=256u>>pc.level;
+    if(t.x>=n || t.y>=n || t.z>=2u)return;
+    uint base=(t.z+1u)*87381u-(87381u>>(2u*pc.level));
+    uint stride=n*2u;
+    uint i=base-stride*stride+2u*(t.y*stride+t.x);
+    z[base+t.y*n+t.x]=max(max(z[i],z[i+1u]),max(z[i+stride],z[i+stride+1u]));
+}
