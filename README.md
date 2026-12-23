@@ -1,5 +1,5 @@
 # 云岫剑宗 · 星海远征
-
+应用采用自研OpenXR渲染引擎，支持大体量流畅渲染，需要下载安装包APK。
 驾驶远征机甲「玄岳」从地球升空，穿越星门，抵达云岫。与魔道法相交战后，踏上缩小的裂穹重刃，飞越南天门，沿山间御道登临太微殿。
 
 **[下载 PICO 原生体验版 v46](https://github.com/wanchaochaochao/yunxiu-expedition/releases/tag/v0.10.24-expedition)**
